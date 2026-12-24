@@ -68,9 +68,17 @@ public class ShareReceiverPlugin extends Plugin {
         if ("shared_file".equals(name) && uri.getLastPathSegment() != null) {
             name = uri.getLastPathSegment();
         }
+        String safeName = new File(name).getName().replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (safeName.isEmpty() || ".".equals(safeName) || "..".equals(safeName)) {
+            safeName = "shared_file";
+        }
 
         try {
-            File dest = new File(cacheDir, "shared_" + System.currentTimeMillis() + "_" + name);
+            File dest = new File(cacheDir, "shared_" + System.currentTimeMillis() + "_" + safeName);
+            String canonCache = cacheDir.getCanonicalPath() + File.separator;
+            if (!dest.getCanonicalPath().startsWith(canonCache)) {
+                return null;
+            }
             try (InputStream in = contentResolver.openInputStream(uri);
                  FileOutputStream out = new FileOutputStream(dest)) {
                 if (in != null) {
@@ -112,7 +120,13 @@ public class ShareReceiverPlugin extends Plugin {
             return;
         }
         try {
+            File cacheDir = getContext().getCacheDir();
+            String canonCache = cacheDir.getCanonicalPath() + File.separator;
             File file = new File(path);
+            if (!file.getCanonicalPath().startsWith(canonCache)) {
+                call.reject("Access denied: path outside cache directory");
+                return;
+            }
             if (!file.exists()) {
                 call.reject("File does not exist: " + path);
                 return;

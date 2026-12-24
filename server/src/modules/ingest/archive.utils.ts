@@ -56,17 +56,42 @@ export function getMimeType(filename: string): string
     }
 }
 
+const MAX_ARCHIVE_ENTRIES = 500;
+const MAX_ENTRY_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
+const MAX_TOTAL_UNCOMPRESSED_BYTES = 200 * 1024 * 1024;
+
 export function unzipArchive(buffer: Buffer): Map<string, Buffer>
 {
     const zip = new AdmZip(buffer);
     const zipEntries = zip.getEntries();
+    if (zipEntries.length > MAX_ARCHIVE_ENTRIES)
+    {
+        throw new Error(`Archive exceeds maximum entry count (${MAX_ARCHIVE_ENTRIES})`);
+    }
+
     const result = new Map<string, Buffer>();
+    let totalUncompressed = 0;
 
     for (const entry of zipEntries)
     {
         if (!entry.isDirectory)
         {
-            result.set(entry.entryName.replace(/\\/g, "/"), entry.getData());
+            const declaredSize = entry.header?.size ?? 0;
+            if (declaredSize > MAX_ENTRY_UNCOMPRESSED_BYTES)
+            {
+                throw new Error(`Archive entry ${entry.entryName} exceeds max size`);
+            }
+            totalUncompressed += declaredSize;
+            if (totalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES)
+            {
+                throw new Error("Archive exceeds maximum total uncompressed size");
+            }
+            const data = entry.getData();
+            if (data.length > MAX_ENTRY_UNCOMPRESSED_BYTES)
+            {
+                throw new Error(`Archive entry ${entry.entryName} exceeds max size`);
+            }
+            result.set(entry.entryName.replace(/\\/g, "/"), data);
         }
     }
 

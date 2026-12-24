@@ -25,7 +25,8 @@ export default fp(async function authPlugin(app)
             url.startsWith("/sync") ||
             url.startsWith("/devices") ||
             url.startsWith("/vaults") ||
-            url.startsWith("/auth");
+            url.startsWith("/auth") ||
+            url.startsWith("/ai");
 
         if (!isApiRoute)
         {

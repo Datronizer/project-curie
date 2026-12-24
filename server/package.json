@@ -12,7 +12,7 @@
     "migrate": "node ./scripts/pre-migrate.js && drizzle-kit push",
     "generate:migration": "drizzle-kit generate",
     "user:create": "npm run build && node ./scripts/create-user.js",
-    "test": "ts-node --transpile-only test/ingest.test.ts"
+    "test": "ts-node --transpile-only test/ingest.test.ts && ts-node --transpile-only test/security.test.ts"
   },
   "keywords": [],
   "author": "",

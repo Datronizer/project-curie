@@ -3,7 +3,71 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeRaw from "rehype-raw";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import rehypeKatex from "rehype-katex";
+
+const curieSanitizeSchema = {
+  ...defaultSchema,
+  tagNames: [
+    ...(defaultSchema.tagNames || []),
+    "details",
+    "summary",
+    "math",
+    "semantics",
+    "mrow",
+    "mi",
+    "mo",
+    "mn",
+    "ms",
+    "mtext",
+    "mspace",
+    "msup",
+    "msub",
+    "msubsup",
+    "mfrac",
+    "msqrt",
+    "mroot",
+    "mover",
+    "munder",
+    "munderover",
+    "mtable",
+    "mtr",
+    "mtd",
+    "annotation",
+  ],
+  attributes: {
+    ...defaultSchema.attributes,
+    details: [...(defaultSchema.attributes?.details || []), "open", "className"],
+    span: [...(defaultSchema.attributes?.span || []), "className", "style"],
+    div: [...(defaultSchema.attributes?.div || []), "className", "style"],
+    math: ["xmlns", "display"],
+    annotation: ["encoding"],
+  },
+  protocols: {
+    ...defaultSchema.protocols,
+    href: ["http", "https", "mailto", "tel", "wikilink"],
+    src: ["http", "https", "data", "wikilink_embed"],
+  },
+};
+
+function safeMarkdownUrlTransform(url: string): string {
+  const trimmed = url.trim();
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith("http://") ||
+    lower.startsWith("https://") ||
+    lower.startsWith("mailto:") ||
+    lower.startsWith("tel:") ||
+    lower.startsWith("wikilink:") ||
+    lower.startsWith("wikilink_embed:") ||
+    (trimmed.startsWith("/") && !trimmed.startsWith("//")) ||
+    trimmed.startsWith("#") ||
+    (!lower.includes(":") && !trimmed.startsWith("//"))
+  ) {
+    return trimmed;
+  }
+  return "";
+}
 import {
   LuCopy,
   LuCheck,
@@ -694,8 +758,8 @@ export default function MarkdownViewer({
 
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeRaw, rehypeKatex]}
-        urlTransform={(url) => url}
+        rehypePlugins={[rehypeRaw, [rehypeSanitize, curieSanitizeSchema], rehypeKatex]}
+        urlTransform={safeMarkdownUrlTransform}
         components={{
           img: ({ src, alt, ...props }: any) => {
             if (!src) return null;

@@ -128,6 +128,27 @@ export default async function aiRoutes(app: FastifyInstance) {
     const activeModel = body.model?.trim() || "gemini-3.8-flash";
     let conversationId = body.conversationId?.trim();
 
+    if (vaultId && !/^[a-zA-Z0-9_-]{1,64}$/.test(String(vaultId))) {
+      return reply.status(400).send({
+        success: false,
+        error: { message: "Invalid vaultId format", code: "BAD_REQUEST", status: 400 },
+      });
+    }
+
+    if (vaultId && req.authenticatedUser?.id) {
+      const hasAccess = await app.vaultMemberRepo.hasAccess(
+        vaultId,
+        req.authenticatedUser.id,
+        "read"
+      );
+      if (!hasAccess) {
+        return reply.status(403).send({
+          success: false,
+          error: { message: "Access denied to vault", code: "FORBIDDEN", status: 403 },
+        });
+      }
+    }
+
     if (!prompt) {
       return reply.status(400).send({
         success: false,

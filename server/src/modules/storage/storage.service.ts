@@ -29,16 +29,24 @@ export class StorageService
 
     public getVaultDir(vaultId: string): string
     {
+        if (!vaultId || !/^[a-zA-Z0-9_-]{1,64}$/.test(vaultId))
+        {
+            throw new Error(`Access denied: Invalid vaultId ${vaultId}`);
+        }
         return path.join(this.baseStorageDir, "vaults", vaultId);
     }
 
     public resolvePath(vaultId: string, relativePath: string): string
     {
+        if (relativePath.includes("\0"))
+        {
+            throw new Error("Access denied: Null byte in path");
+        }
         const vaultDir = this.getVaultDir(vaultId);
         const resolved = path.resolve(vaultDir, relativePath);
 
-        // Path traversal guard
-        if (!resolved.startsWith(vaultDir))
+        // Path traversal guard (with separator check to prevent sibling-prefix collision)
+        if (resolved !== vaultDir && !resolved.startsWith(vaultDir + path.sep))
         {
             throw new Error(`Access denied: Path traversal detected for path ${relativePath}`);
         }

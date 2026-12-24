@@ -1,4 +1,5 @@
 import { FastifyInstance } from "fastify";
+import crypto from "node:crypto";
 import { DeviceService } from "./device.service";
 
 export default async function deviceRoutes(app: FastifyInstance)
@@ -7,10 +8,15 @@ export default async function deviceRoutes(app: FastifyInstance)
 
     app.post("/register", async (req, reply) =>
     {
-        const expectedSetupKey = process.env.CURIE_SETUP_KEY || "curie-dev-master-key-secret";
+        const expectedSetupKey = process.env.CURIE_SETUP_KEY ||
+            (process.env.NODE_ENV === "production" ? "" : "curie-dev-master-key-secret");
         const incomingSetupKey = req.headers["x-setup-key"];
+        const incomingStr = typeof incomingSetupKey === "string" ? incomingSetupKey : "";
 
-        if (!incomingSetupKey || incomingSetupKey !== expectedSetupKey)
+        const expectedDigest = crypto.createHash("sha256").update(expectedSetupKey).digest();
+        const incomingDigest = crypto.createHash("sha256").update(incomingStr).digest();
+
+        if (!expectedSetupKey || !incomingStr || !crypto.timingSafeEqual(expectedDigest, incomingDigest))
         {
             return reply.status(401).send({
                 success: false,
@@ -31,7 +37,8 @@ export default async function deviceRoutes(app: FastifyInstance)
 
     app.post("/heartbeat", async (req, reply) =>
     {
-        const deviceId = (req.body as any)?.deviceId || req.authenticatedDevice?.id;
+        const requestedDeviceId = (req.body as any)?.deviceId;
+        const deviceId = req.authenticatedDevice?.id || requestedDeviceId;
         if (!deviceId)
         {
             return reply.status(400).send({
@@ -40,6 +47,21 @@ export default async function deviceRoutes(app: FastifyInstance)
                     message: "deviceId is required",
                     code: "BAD_REQUEST",
                     status: 400,
+                },
+            });
+        }
+        if (
+            requestedDeviceId &&
+            req.authenticatedDevice?.id &&
+            requestedDeviceId !== req.authenticatedDevice.id
+        )
+        {
+            return reply.status(403).send({
+                success: false,
+                error: {
+                    message: "Forbidden: cannot send heartbeat for another device",
+                    code: "FORBIDDEN",
+                    status: 403,
                 },
             });
         }

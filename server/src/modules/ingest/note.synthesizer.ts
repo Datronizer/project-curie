@@ -113,9 +113,15 @@ export function synthesizeMarkdownNote(input: NoteSynthesisInput): string
             const transText = page.transcription?.text?.trim();
             if (transText)
             {
+                const safeTransText = transText
+                    .replace(/&/g, "&amp;")
+                    .replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;")
+                    .replace(/"/g, "&quot;")
+                    .replace(/'/g, "&#39;");
                 pageContent += `<details open class="curie-transcription">\n` +
                     `<summary><b>Transcribed Text (Page ${page.pageIndex})</b></summary>\n\n` +
-                    `${transText}\n\n` +
+                    `${safeTransText}\n\n` +
                     `</details>\n`;
             }
 

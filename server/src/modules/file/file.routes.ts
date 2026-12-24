@@ -103,9 +103,15 @@ export default async function fileRoutes(app: FastifyInstance)
                 await app.syncStateRepo.updateState(effectiveDeviceId, file.id, hash);
             }
 
+            const mime = resolveMimeType(relativePath);
             reply.header("x-curie-hash", hash);
             reply.header("Content-Length", size);
-            reply.header("Content-Type", resolveMimeType(relativePath));
+            reply.header("Content-Type", mime);
+            reply.header("X-Content-Type-Options", "nosniff");
+            if (mime === "image/svg+xml" || mime === "text/html")
+            {
+                reply.header("Content-Security-Policy", "sandbox; default-src 'none'");
+            }
             return reply.send(stream);
         }
         catch (err: any)

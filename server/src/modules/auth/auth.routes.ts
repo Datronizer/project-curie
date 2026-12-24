@@ -7,10 +7,15 @@ export default async function authRoutes(app: FastifyInstance)
     // POST /auth/users - Admin provision user
     app.post("/users", async (req, reply) =>
     {
-        const expectedSetupKey = process.env.CURIE_SETUP_KEY || "curie-dev-master-key-secret";
+        const expectedSetupKey = process.env.CURIE_SETUP_KEY ||
+            (process.env.NODE_ENV === "production" ? "" : "curie-dev-master-key-secret");
         const incomingSetupKey = req.headers["x-setup-key"];
+        const incomingStr = typeof incomingSetupKey === "string" ? incomingSetupKey : "";
 
-        if (!incomingSetupKey || incomingSetupKey !== expectedSetupKey)
+        const expectedDigest = crypto.createHash("sha256").update(expectedSetupKey).digest();
+        const incomingDigest = crypto.createHash("sha256").update(incomingStr).digest();
+
+        if (!expectedSetupKey || !incomingStr || !crypto.timingSafeEqual(expectedDigest, incomingDigest))
         {
             return reply.status(401).send({
                 success: false,

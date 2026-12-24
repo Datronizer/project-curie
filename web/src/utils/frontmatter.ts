@@ -22,7 +22,7 @@ export function parseFrontmatter(text: string): FrontmatterResult {
 
   const rawYaml = match[1];
   const body = text.slice(match[0].length);
-  const metadata: Record<string, any> = {};
+  const metadata: Record<string, any> = Object.create(null);
 
   const lines = rawYaml.split(/\r?\n/);
   let currentKey: string | null = null;
@@ -54,6 +54,10 @@ export function parseFrontmatter(text: string): FrontmatterResult {
     const kvMatch = line.match(/^([A-Za-z0-9_\-\.]+)\s*:\s*(.*)$/);
     if (kvMatch) {
       const key = kvMatch[1].trim();
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        currentKey = null;
+        continue;
+      }
       let rawVal = kvMatch[2].trim();
       currentKey = key;
 

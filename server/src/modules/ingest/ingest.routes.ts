@@ -53,7 +53,15 @@ export default async function ingestRoutes(app: FastifyInstance)
                 }
                 else if (body.contentBase64)
                 {
+                    const MAX_INGEST_BYTES = 50 * 1024 * 1024;
                     const buffer = Buffer.from(body.contentBase64, "base64");
+                    if (buffer.length > MAX_INGEST_BYTES)
+                    {
+                        return reply.status(413).send({
+                            success: false,
+                            error: { message: "SDOCX payload exceeds 50 MiB limit", code: "PAYLOAD_TOO_LARGE", status: 413 },
+                        });
+                    }
                     const job = await app.ingestService.enqueueJob(vaultId, {
                         buffer,
                         originalFileName: body.originalFileName || "note.sdocx",
@@ -75,11 +83,22 @@ export default async function ingestRoutes(app: FastifyInstance)
                 }
             }
 
-            // Option B: Streamed binary payload
+            // Option B: Streamed binary payload (capped at 50 MiB)
+            const MAX_INGEST_BYTES = 50 * 1024 * 1024;
             const chunks: Buffer[] = [];
+            let totalBytes = 0;
             for await (const chunk of req.raw)
             {
-                chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+                const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+                totalBytes += buf.length;
+                if (totalBytes > MAX_INGEST_BYTES)
+                {
+                    return reply.status(413).send({
+                        success: false,
+                        error: { message: "SDOCX payload exceeds 50 MiB limit", code: "PAYLOAD_TOO_LARGE", status: 413 },
+                    });
+                }
+                chunks.push(buf);
             }
             const buffer = Buffer.concat(chunks);
 

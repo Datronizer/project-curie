@@ -7,6 +7,8 @@ import Fastify from "fastify";
 import authPlugin from "../src/plugins/auth.plugin";
 import authRoutes from "../src/modules/auth/auth.routes";
 import deviceRoutes from "../src/modules/device/device.routes";
+import aiRoutes from "../src/modules/ai/ai.routes";
+import syncRoutes from "../src/modules/sync/sync.routes";
 import { StorageService } from "../src/modules/storage/storage.service";
 import { unzipArchive } from "../src/modules/ingest/archive.utils";
 import { synthesizeMarkdownNote } from "../src/modules/ingest/note.synthesizer";
@@ -101,5 +103,55 @@ describe("Curie Security Regression Suite", () => {
             else process.env.NODE_ENV = prevEnv;
             if (prevKey !== undefined) process.env.CURIE_SETUP_KEY = prevKey;
         }
+    });
+
+    it("enforces vault access and model allowlist on AI routes and blocks cross-device sync IDOR", async () => {
+        const app = Fastify();
+        app.decorate("storageService", new StorageService(path.join(os.tmpdir(), "curie-sec-ai")) as any);
+        app.decorate("fileRepo", {} as any);
+        app.decorate("syncStateRepo", {} as any);
+        app.decorate("vaultMemberRepo", {
+            hasAccess: async (vaultId: string) => vaultId === "vault-allowed",
+        } as any);
+        app.decorate("aiConversationRepo", {
+            listByVault: async () => [],
+        } as any);
+        app.addHook("onRequest", async (req: any) => {
+            req.authenticatedUser = { id: "user-1" };
+            req.authenticatedDevice = { id: "dev-1" };
+        });
+
+        await app.register(aiRoutes, { prefix: "/ai" });
+        await app.register(syncRoutes, { prefix: "/sync" });
+
+        // Unauthorized vault access -> 403
+        const convRes = await app.inject({
+            method: "GET",
+            url: "/ai/conversations?vaultId=vault-other",
+        });
+        assert.equal(convRes.statusCode, 403);
+
+        // Unsupported model -> 400
+        const badModelRes = await app.inject({
+            method: "POST",
+            url: "/ai/chat",
+            payload: { vaultId: "vault-allowed", prompt: "hi", model: "evil-arbitrary-model" },
+        });
+        assert.equal(badModelRes.statusCode, 400);
+
+        // Cross-device sync diff IDOR -> 403
+        const idorSyncRes = await app.inject({
+            method: "POST",
+            url: "/sync/diff",
+            payload: {
+                deviceId: "dev-other",
+                vaultId: "vault-allowed",
+                path: "note.md",
+                clientHash: "abc",
+            },
+        });
+        assert.equal(idorSyncRes.statusCode, 403);
+
+        await app.close();
     });
 });

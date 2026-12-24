@@ -24,6 +24,7 @@ export function buildApp()
     const isDevelopment = process.env.NODE_ENV !== "production";
 
     const app = fastify({
+        bodyLimit: 10 * 1024 * 1024,
         logger: isDevelopment
             ? {
                 transport: {
@@ -38,6 +39,54 @@ export function buildApp()
                 },
             }
             : true,
+    });
+
+    // Baseline HTTP security headers
+    app.addHook("onSend", async (_req, reply, payload) => {
+        if (!reply.getHeader("X-Content-Type-Options")) {
+            reply.header("X-Content-Type-Options", "nosniff");
+        }
+        if (!reply.getHeader("X-Frame-Options")) {
+            reply.header("X-Frame-Options", "DENY");
+        }
+        if (!reply.getHeader("Referrer-Policy")) {
+            reply.header("Referrer-Policy", "no-referrer");
+        }
+        return payload;
+    });
+
+    // Lightweight in-memory rate limiting for authentication & provisioning endpoints
+    const authRateBuckets = new Map<string, { count: number; resetAt: number }>();
+    const AUTH_RATE_WINDOW_MS = 60_000;
+    const AUTH_RATE_MAX = 20;
+
+    app.addHook("onRequest", async (req, reply) => {
+        const url = req.raw.url || "";
+        const isSensitiveAuth =
+            req.method === "POST" &&
+            (url.startsWith("/auth/login") ||
+                url.startsWith("/auth/users") ||
+                url.startsWith("/devices/register"));
+        if (!isSensitiveAuth) return;
+
+        const key = `${req.ip}:${url.split("?")[0]}`;
+        const now = Date.now();
+        const entry = authRateBuckets.get(key);
+        if (!entry || now >= entry.resetAt) {
+            authRateBuckets.set(key, { count: 1, resetAt: now + AUTH_RATE_WINDOW_MS });
+            return;
+        }
+        entry.count += 1;
+        if (entry.count > AUTH_RATE_MAX) {
+            return reply.status(429).send({
+                success: false,
+                error: {
+                    message: "Too many authentication requests, please retry later",
+                    code: "TOO_MANY_REQUESTS",
+                    status: 429,
+                },
+            });
+        }
     });
 
     // Plugins

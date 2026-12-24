@@ -4,6 +4,43 @@ import { AiService } from "./ai.service";
 export default async function aiRoutes(app: FastifyInstance) {
   const aiService = new AiService(app.storageService, app.fileRepo);
 
+  const requireVaultAccess = async (
+    req: any,
+    reply: any,
+    vaultId: string | undefined,
+    permission: "read" | "write"
+  ): Promise<boolean> => {
+    if (!vaultId) {
+      reply.status(400).send({
+        success: false,
+        error: { message: "Vault ID is required", code: "BAD_REQUEST", status: 400 },
+      });
+      return false;
+    }
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(String(vaultId))) {
+      reply.status(400).send({
+        success: false,
+        error: { message: "Invalid vaultId format", code: "BAD_REQUEST", status: 400 },
+      });
+      return false;
+    }
+    if (req.authenticatedUser?.id) {
+      const hasAccess = await app.vaultMemberRepo.hasAccess(
+        vaultId,
+        req.authenticatedUser.id,
+        permission
+      );
+      if (!hasAccess) {
+        reply.status(403).send({
+          success: false,
+          error: { message: "Access denied to vault", code: "FORBIDDEN", status: 403 },
+        });
+        return false;
+      }
+    }
+    return true;
+  };
+
   // Model catalog
   app.get("/models", async () => {
     return {
@@ -16,12 +53,7 @@ export default async function aiRoutes(app: FastifyInstance) {
   // Conversation list for vault
   app.get("/conversations", async (req: any, reply: any) => {
     const vaultId = req.params?.vaultId || req.query?.vaultId;
-    if (!vaultId) {
-      return reply.status(400).send({
-        success: false,
-        error: { message: "Vault ID is required", code: "BAD_REQUEST", status: 400 },
-      });
-    }
+    if (!(await requireVaultAccess(req, reply, vaultId, "read"))) return;
     const conversations = await app.aiConversationRepo.listByVault(vaultId);
     return {
       success: true,
@@ -35,12 +67,7 @@ export default async function aiRoutes(app: FastifyInstance) {
     const title = req.body?.title?.trim() || "New Chat";
     const model = req.body?.model?.trim() || "gemini-3.8-flash";
 
-    if (!vaultId) {
-      return reply.status(400).send({
-        success: false,
-        error: { message: "Vault ID is required", code: "BAD_REQUEST", status: 400 },
-      });
-    }
+    if (!(await requireVaultAccess(req, reply, vaultId, "write"))) return;
 
     const conversation = await app.aiConversationRepo.createConversation({
       vaultId,
@@ -58,7 +85,8 @@ export default async function aiRoutes(app: FastifyInstance) {
   // Get conversation with messages
   app.get("/conversations/:id", async (req: any, reply: any) => {
     const { id } = req.params;
-    const vaultId = req.params?.vaultId;
+    const vaultId = req.params?.vaultId || req.query?.vaultId;
+    if (!(await requireVaultAccess(req, reply, vaultId, "read"))) return;
     const result = await app.aiConversationRepo.getConversationWithMessages(id, vaultId);
 
     if (!result) {
@@ -78,7 +106,10 @@ export default async function aiRoutes(app: FastifyInstance) {
   // Update conversation title
   app.patch("/conversations/:id", async (req: any, reply: any) => {
     const { id } = req.params;
+    const vaultId = req.params?.vaultId || req.body?.vaultId;
     const title = req.body?.title?.trim();
+
+    if (!(await requireVaultAccess(req, reply, vaultId, "write"))) return;
 
     if (!title) {
       return reply.status(400).send({
@@ -87,7 +118,7 @@ export default async function aiRoutes(app: FastifyInstance) {
       });
     }
 
-    const updated = await app.aiConversationRepo.updateTitle(id, title);
+    const updated = await app.aiConversationRepo.updateTitle(id, title, vaultId);
     if (!updated) {
       return reply.status(404).send({
         success: false,
@@ -104,7 +135,8 @@ export default async function aiRoutes(app: FastifyInstance) {
   // Delete conversation
   app.delete("/conversations/:id", async (req: any, reply: any) => {
     const { id } = req.params;
-    const vaultId = req.params?.vaultId;
+    const vaultId = req.params?.vaultId || req.query?.vaultId;
+    if (!(await requireVaultAccess(req, reply, vaultId, "write"))) return;
     const deleted = await app.aiConversationRepo.delete(id, vaultId);
 
     if (!deleted) {
@@ -153,6 +185,14 @@ export default async function aiRoutes(app: FastifyInstance) {
       return reply.status(400).send({
         success: false,
         error: { message: "Prompt is required", code: "BAD_REQUEST", status: 400 },
+      });
+    }
+
+    const allowedModels = new Set(aiService.getModels().map((m) => m.id));
+    if (!allowedModels.has(activeModel)) {
+      return reply.status(400).send({
+        success: false,
+        error: { message: `Unsupported model '${activeModel}'`, code: "BAD_REQUEST", status: 400 },
       });
     }
 

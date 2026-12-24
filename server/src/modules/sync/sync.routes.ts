@@ -8,7 +8,7 @@ export default async function syncRoutes(app: FastifyInstance)
     app.post("/diff", async (req, reply) =>
     {
         const { deviceId, vaultId, path, clientHash } = (req.body as any) || {};
-        const effectiveDeviceId = deviceId || req.authenticatedDevice?.id;
+        const effectiveDeviceId = req.authenticatedDevice?.id || deviceId;
 
         if (!effectiveDeviceId || !vaultId || !path || !clientHash)
         {
@@ -18,6 +18,18 @@ export default async function syncRoutes(app: FastifyInstance)
                     message: "deviceId, vaultId, path, and clientHash are all required",
                     code: "BAD_REQUEST",
                     status: 400,
+                },
+            });
+        }
+
+        if (deviceId && req.authenticatedDevice?.id && deviceId !== req.authenticatedDevice.id)
+        {
+            return reply.status(403).send({
+                success: false,
+                error: {
+                    message: "Forbidden: cannot sync state for another device",
+                    code: "FORBIDDEN",
+                    status: 403,
                 },
             });
         }

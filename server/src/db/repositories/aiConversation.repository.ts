@@ -52,14 +52,17 @@ export class AiConversationRepository {
             .limit(limit);
     }
 
-    public async updateTitle(id: string, title: string): Promise<AiConversation | undefined> {
+    public async updateTitle(id: string, title: string, vaultId?: string): Promise<AiConversation | undefined> {
+        const condition = vaultId
+            ? and(eq(aiConversations.id, id), eq(aiConversations.vaultId, vaultId))
+            : eq(aiConversations.id, id);
         const [updated] = await db
             .update(aiConversations)
             .set({
                 title: title.trim(),
                 updatedAt: new Date(),
             })
-            .where(eq(aiConversations.id, id))
+            .where(condition)
             .returning();
         return updated;
     }
@@ -78,11 +81,14 @@ export class AiConversationRepository {
             ? and(eq(aiConversations.id, id), eq(aiConversations.vaultId, vaultId))
             : eq(aiConversations.id, id);
 
-        // Delete associated messages first (and foreign key cascade also ensures safety)
-        await db.delete(aiMessages).where(eq(aiMessages.conversationId, id));
-
         const result = await db.delete(aiConversations).where(condition).returning();
-        return result.length > 0;
+        if (result.length === 0) {
+            return false;
+        }
+
+        // Only delete messages after confirming the conversation matched (id, vaultId)
+        await db.delete(aiMessages).where(eq(aiMessages.conversationId, id));
+        return true;
     }
 
     public async addMessage(data: CreateAiMessageDto): Promise<AiMessage> {
